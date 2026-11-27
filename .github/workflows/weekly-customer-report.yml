@@ -1,0 +1,88 @@
+name: Weekly Customer Report
+
+on:
+  # Runs every Friday at 16:00 Vietnam time (09:00 UTC)
+  schedule:
+    - cron: '0 9 * * 5'
+  # Allows you to run it manually anytime from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+  models: read
+
+jobs:
+  generate-customer-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch merged PRs from the last 7 days
+        id: fetch_prs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          START_DATE=$(date -u -d '7 days ago' +'%Y-%m-%d')
+          REPORT_DATE=$(date -u +'%Y-%m-%d')
+          echo "report_date=$REPORT_DATE" >> $GITHUB_OUTPUT
+
+          gh pr list \
+            --state merged \
+            --search "merged:>=$START_DATE" \
+            --json number,title,body \
+            --jq '.[] | "PR #\(.number): \(.title)\n\(.body)\n---"' > prs.txt
+
+          if [ ! -s prs.txt ]; then
+            echo "has_prs=false" >> $GITHUB_OUTPUT
+          else
+            echo "has_prs=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate Customer Report with GitHub Models AI
+        if: steps.fetch_prs.outputs.has_prs == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Build JSON payload safely with jq
+          PROMPT="You are a product communications specialist. Translate the following merged technical Pull Requests into a clean, non-technical weekly customer release report.
+
+          Rules:
+          - Focus strictly on user value, workflow improvements, and system stability.
+          - Remove all technical jargon, file paths, database names, Jira issue keys (like [PROJ-123]), and internal testing details.
+          - Group updates logically (e.g., New Features, Improvements, Bug Fixes).
+          - Keep each bullet point to 1-2 clear, friendly sentences.
+
+          Merged PRs:
+          $(cat prs.txt)"
+
+          jq -n --arg prompt "$PROMPT" '{
+            model: "openai/gpt-4o",
+            messages: [
+              { role: "user", content: $prompt }
+            ]
+          }' > payload.json
+
+          curl -s -X POST "https://github.ai" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d @payload.json \
+            | jq -r '.choices[0].message.content' > customer-report.md
+
+      - name: Create GitHub Issue with Weekly Report
+        if: steps.fetch_prs.outputs.has_prs == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue create \
+            --title "Customer Release Report - ${{ steps.fetch_prs.outputs.report_date }}" \
+            --body-file customer-report.md
+
+      - name: Upload Report as Workflow Artifact
+        if: steps.fetch_prs.outputs.has_prs == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: customer-report-${{ steps.fetch_prs.outputs.report_date }}
+          path: customer-report.md

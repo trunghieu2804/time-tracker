@@ -1,0 +1,12 @@
+{
+	"mcpServers": {
+		"github": {
+			"url": "https://api.githubcopilot.com/mcp/",
+			"type": "http"
+		},
+		"atlassian": {
+			"url": "https://mcp.atlassian.com/v2/mcp",
+			"type": "http"
+		}
+	}
+}

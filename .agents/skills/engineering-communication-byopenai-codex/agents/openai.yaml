@@ -1,0 +1,4 @@
+interface:
+  display_name: "Engineering Communication"
+  short_description: "Turn rough engineering notes into delivery-ready artifacts"
+  default_prompt: "Use $engineering-communication to turn my rough engineering notes into polished English, a Jira specification, a standup update, a customer report, and Jira-linked commit/PR drafts."
